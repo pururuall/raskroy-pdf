@@ -2,13 +2,17 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 
-if exist "node_modules" goto check_dist
+where node >nul 2>nul
+if errorlevel 1 goto err_node
+
+if exist "dist\index.html" goto run_server
+
+if exist "node_modules" goto build_app
 echo Installing dependencies...
 call npm install
 if errorlevel 1 goto err_install
 
-:check_dist
-if exist "dist\index.html" goto run_server
+:build_app
 echo Building application...
 call npm run build
 if errorlevel 1 goto err_build
@@ -17,6 +21,11 @@ if errorlevel 1 goto err_build
 node serve.mjs %*
 if errorlevel 1 pause
 exit /b %errorlevel%
+
+:err_node
+echo Node.js is not found. Please install Node.js LTS from https://nodejs.org/
+pause
+exit /b 1
 
 :err_install
 echo Failed to install dependencies.

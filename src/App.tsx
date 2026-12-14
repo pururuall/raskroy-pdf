@@ -7,8 +7,9 @@ import { KpiStrip } from './components/KpiStrip';
 import { SheetTable } from './components/SheetTable';
 import { ThemeModal } from './components/ThemeModal';
 import { exportTabsToExcel } from './lib/excelExport';
+import { createDemoTabs } from './lib/demoData';
 import { deduplicateTabTitle, parsePdfBuffer } from './lib/pdfParser';
-import { applyTheme, loadSavedTheme } from './lib/themes';
+import { THEMES, applyTheme, loadSavedTheme } from './lib/themes';
 import type { JobTab, SheetRow, ThemeId } from './types';
 
 const SIDEBAR_PIN_KEY = 'raskroy_pdf_sidebar_pinned';
@@ -21,14 +22,40 @@ function loadPinnedState(): boolean {
   }
 }
 
+function parseInitialParams() {
+  if (typeof window === 'undefined') {
+    return { demo: false, expand: false, themes: false, theme: null as ThemeId | null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawTheme = params.get('theme');
+  const validTheme =
+    rawTheme && THEMES.some((t) => t.id === rawTheme) ? (rawTheme as ThemeId) : null;
+  return {
+    demo: params.get('demo') === '1',
+    expand: params.get('expand') === '1',
+    themes: params.get('themes') === '1',
+    theme: validTheme,
+  };
+}
+
 export function App() {
-  const [tabs, setTabs] = useState<JobTab[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [showWelcome, setShowWelcome] = useState(true);
+  const [initialParams] = useState(parseInitialParams);
+  const [initialDemoTabs] = useState<JobTab[]>(() =>
+    initialParams.demo ? createDemoTabs() : [],
+  );
+  const [tabs, setTabs] = useState<JobTab[]>(initialDemoTabs);
+  const [activeTabId, setActiveTabId] = useState<string | null>(
+    initialDemoTabs[0]?.id ?? null,
+  );
+  const [showWelcome, setShowWelcome] = useState(!initialParams.demo);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarPinned, setSidebarPinned] = useState<boolean>(loadPinnedState);
-  const [theme, setTheme] = useState<ThemeId>(loadSavedTheme);
-  const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const resolved = initialParams.theme ?? loadSavedTheme();
+    applyTheme(resolved);
+    return resolved;
+  });
+  const [themeModalOpen, setThemeModalOpen] = useState(initialParams.themes);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'warning'; text: string } | null>(null);
@@ -334,6 +361,13 @@ export function App() {
               }
             }}
             onOpenThemes={() => setThemeModalOpen(true)}
+            onLoadDemo={() => {
+              const demoTabs = createDemoTabs();
+              setTabs(demoTabs);
+              setActiveTabId(demoTabs[0].id);
+              setShowWelcome(false);
+              setErrorMsg(null);
+            }}
           />
         ) : (
           <main className="flex-1 flex flex-col overflow-y-auto">
@@ -350,6 +384,7 @@ export function App() {
               <SheetTable
                 key={activeTab.id}
                 tab={activeTab}
+                initialExpandedRowId={initialParams.expand ? activeTab.rows[0]?.id : undefined}
                 onRenameTab={(title) => handleRenameTab(activeTab.id, title)}
                 onUpdateRow={(rowId, patch) => handleUpdateRow(activeTab.id, rowId, patch)}
                 onDeleteRow={(rowId) => handleDeleteRow(activeTab.id, rowId)}

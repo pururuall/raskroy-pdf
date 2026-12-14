@@ -177,4 +177,12 @@ describe('App UI', () => {
     ).toBeInTheDocument();
     expect(screen.getByDisplayValue('1500 x 3000 x 10')).toBeInTheDocument();
   });
+
+  it('loads built-in demo tabs when clicking demo button', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Попробовать на демо-примере/i }));
+    expect(screen.getByRole('heading', { name: 'Заказ 101 — Оцинковка 0.7' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('1250 x 2800 x 0.7')).toBeInTheDocument();
+    expect(screen.getByText('Заказ 102 — Сталь 10 мм')).toBeInTheDocument();
+  });
 });

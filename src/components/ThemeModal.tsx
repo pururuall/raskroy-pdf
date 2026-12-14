@@ -67,7 +67,7 @@ export function ThemeModal({
                 key={option.id}
                 type="button"
                 onClick={() => onSelectTheme(option.id)}
-                className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                className={`text-left p-3.5 rounded-xl border transition-[border-color,box-shadow] cursor-pointer ${
                   selected
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)]/50 ring-1 ring-[var(--accent)]'
                     : 'border-[var(--border-main)] bg-[var(--bg-subtle)] hover:border-[var(--accent)]/50'

@@ -13,6 +13,7 @@ import type { JobTab, SheetRow } from '../types';
 
 interface SheetTableProps {
   tab: JobTab;
+  initialExpandedRowId?: string;
   onRenameTab: (title: string) => void;
   onUpdateRow: (rowId: string, patch: Partial<Pick<SheetRow, 'sheetSize' | 'quantity'>>) => void;
   onDeleteRow: (rowId: string) => void;
@@ -22,13 +23,16 @@ interface SheetTableProps {
 
 export function SheetTable({
   tab,
+  initialExpandedRowId,
   onRenameTab,
   onUpdateRow,
   onDeleteRow,
   onAddRow,
   onExportTab,
 }: SheetTableProps) {
-  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>(() =>
+    initialExpandedRowId ? { [initialExpandedRowId]: true } : {},
+  );
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(tab.title);
   const [copied, setCopied] = useState(false);

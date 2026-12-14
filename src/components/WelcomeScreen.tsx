@@ -18,6 +18,7 @@ interface WelcomeScreenProps {
   onSelectFiles: (files: FileList | File[]) => void;
   onReturnToTabs: () => void;
   onOpenThemes: () => void;
+  onLoadDemo?: () => void;
 }
 
 export function WelcomeScreen({
@@ -27,6 +28,7 @@ export function WelcomeScreen({
   onSelectFiles,
   onReturnToTabs,
   onOpenThemes,
+  onLoadDemo,
 }: WelcomeScreenProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -154,9 +156,23 @@ export function WelcomeScreen({
               Поддерживается одновременная загрузка нескольких файлов раскроя (.pdf)
             </p>
 
-            <div className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium transition-colors shadow-xs">
-              <FileText className="w-3.5 h-3.5" />
-              <span>Выбрать PDF на компьютере</span>
+            <div className="mt-5 flex items-center justify-center gap-3 flex-wrap">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium transition-colors shadow-xs">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Выбрать PDF на компьютере</span>
+              </div>
+              {onLoadDemo && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLoadDemo();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] border border-[var(--border-main)] text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <span>Попробовать на демо-примере</span>
+                </button>
+              )}
             </div>
           </div>
 
