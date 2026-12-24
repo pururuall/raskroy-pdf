@@ -1,4 +1,5 @@
 import type { JobTab } from '../types';
+import { formatConsumption, roundToOneDecimal } from '../lib/pdfParser';
 
 interface KpiStripProps {
   tab: JobTab;
@@ -6,6 +7,9 @@ interface KpiStripProps {
 
 export function KpiStrip({ tab }: KpiStripProps) {
   const totalQuantity = tab.rows.reduce((sum, r) => sum + (r.quantity || 0), 0);
+  const totalConsumption = roundToOneDecimal(
+    tab.rows.reduce((sum, r) => sum + Math.max(0, r.consumption ?? r.quantity ?? 0), 0),
+  );
   const uniqueSizes = tab.rows.length;
   const pageCount = tab.pages.length;
 
@@ -20,8 +24,8 @@ export function KpiStrip({ tab }: KpiStripProps) {
             {totalQuantity}{' '}
             <span className="text-xs text-[var(--text-muted)] font-normal">шт.</span>
           </div>
-          <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-            Сумма по графе «Количество»
+          <div className="text-[11px] text-[var(--accent)] font-mono mt-0.5 font-medium">
+            Расход с подрезкой: {formatConsumption(totalConsumption)} л.
           </div>
         </div>
       </div>

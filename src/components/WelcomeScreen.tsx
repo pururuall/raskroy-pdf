@@ -190,20 +190,20 @@ export function WelcomeScreen({
             <div className="bg-[var(--bg-surface)] border border-[var(--border-main)] rounded-lg p-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                 <Layers className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Суммирование листов</span>
+                <span>Количество и расход</span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-snug">
-                Одинаковые размеры из графы «Лист» объединяются, а количество складывается.
+                Анализ геометрии подрезки (лазер / плазма) с расчётом расхода листа до 0.1.
               </p>
             </div>
 
             <div className="bg-[var(--bg-surface)] border border-[var(--border-main)] rounded-lg p-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                 <FileSpreadsheet className="w-3.5 h-3.5 text-sky-500" />
-                <span>Один Excel-файл</span>
+                <span>Сводный и полистовой Excel</span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-snug">
-                Каждая вкладка выгружается как отдельный лист книги .xlsx с формулой суммы.
+                Цветной сводный отчёт на 1 лист или отдельные листы по каждой вкладке с формулой SUM.
               </p>
             </div>
           </div>

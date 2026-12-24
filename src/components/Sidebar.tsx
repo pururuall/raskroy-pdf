@@ -2,6 +2,7 @@ import {
   FileSpreadsheet,
   FolderPlus,
   Home,
+  Layers,
   Palette,
   PanelLeftClose,
   Pin,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { THEMES } from '../lib/themes';
+import { formatConsumption } from '../lib/pdfParser';
 import type { ThemeId } from '../types';
 
 interface SidebarProps {
@@ -17,11 +19,13 @@ interface SidebarProps {
   theme: ThemeId;
   tabsCount: number;
   totalSheets: number;
+  totalConsumption: number;
   hasActiveTab: boolean;
   onTogglePin: () => void;
   onClose: () => void;
   onUploadClick: () => void;
-  onExportAll: () => void;
+  onExportConsolidated: () => void;
+  onExportAllSheets: () => void;
   onExportCurrent: () => void;
   onShowWelcome: () => void;
   onClearAll: () => void;
@@ -34,11 +38,13 @@ export function Sidebar({
   theme,
   tabsCount,
   totalSheets,
+  totalConsumption,
   hasActiveTab,
   onTogglePin,
   onClose,
   onUploadClick,
-  onExportAll,
+  onExportConsolidated,
+  onExportAllSheets,
   onExportCurrent,
   onShowWelcome,
   onClearAll,
@@ -51,7 +57,7 @@ export function Sidebar({
     'w-full h-8 px-2.5 rounded-md flex items-center justify-between text-xs text-[var(--sidebar-muted)] hover:text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
 
   return (
-    <aside className="w-[232px] shrink-0 bg-[var(--sidebar-bg)] border-r border-[var(--sidebar-border)] flex flex-col select-none h-full">
+    <aside className="w-[238px] shrink-0 bg-[var(--sidebar-bg)] border-r border-[var(--sidebar-border)] flex flex-col select-none h-full">
       <div className="h-11 px-3 border-b border-[var(--sidebar-border)] flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <BrandLogo height={15} accentColor="var(--accent)" />
@@ -121,14 +127,32 @@ export function Sidebar({
 
         <button
           type="button"
-          onClick={onExportAll}
+          onClick={onExportConsolidated}
           disabled={tabsCount === 0}
           className={itemClass}
-          title="Выгрузить все открытые вкладки в один файл Excel (Ctrl+E)"
+          title="Сохранить сводный отчёт по всем вкладкам на 1 лист Excel с цветовой группировкой (Ctrl+E)"
         >
           <span className="flex items-center gap-2 min-w-0">
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate">Выгрузить всё в Excel</span>
+            <span className="truncate">Сводный Excel (1 лист)</span>
+          </span>
+          {tabsCount > 0 && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-[#f1f5f9]">
+              {tabsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportAllSheets}
+          disabled={tabsCount === 0}
+          className={itemClass}
+          title="Выгрузить каждую вкладку на отдельный лист Excel с формулами SUM"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="truncate">Excel по вкладкам</span>
           </span>
           {tabsCount > 0 && (
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-[#f1f5f9]">
@@ -189,9 +213,14 @@ export function Sidebar({
           </span>
         </button>
 
-        <div className="px-2.5 py-1 text-[10.5px] font-mono text-[var(--sidebar-muted)]/80 flex items-center justify-between">
-          <span>Вкладок: {tabsCount}</span>
-          <span>Листов: {totalSheets}</span>
+        <div className="px-2.5 py-1 text-[10px] font-mono text-[var(--sidebar-muted)]/80 space-y-0.5">
+          <div className="flex items-center justify-between">
+            <span>Вкладок: {tabsCount}</span>
+            <span>Листов: {totalSheets}</span>
+          </div>
+          <div className="text-[var(--accent)]/90">
+            Расход: {formatConsumption(totalConsumption)} л.
+          </div>
         </div>
       </div>
     </aside>

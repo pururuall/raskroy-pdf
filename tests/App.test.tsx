@@ -38,9 +38,10 @@ describe('App UI', () => {
     expect(localStorage.getItem('raskroy_pdf_theme')).toBe('dark');
   });
 
-  it('loads multiple PDFs into tabs, updates inline quantity totals, and expands page breakdown', async () => {
+  it('loads multiple PDFs into tabs, survives one bad file, expands page breakdown, and scales consumption', async () => {
     const mockParse = vi.mocked(pdfParser.parsePdfBuffer);
     mockParse
+      .mockRejectedValueOnce(new Error('Файл «broken.pdf» повреждён'))
       .mockResolvedValueOnce({
         warnings: [],
         tabs: [
@@ -59,6 +60,10 @@ describe('App UI', () => {
                 sheetSize: '1250 x 2800 x 0.7',
                 quantity: 8,
                 cnc: '217 Gv07 04',
+                machineMode: 'laser',
+                cropOrientation: 'vertical',
+                sheetConsumptionPerUnit: 1,
+                consumption: 8,
               },
               {
                 pageNumber: 2,
@@ -68,6 +73,10 @@ describe('App UI', () => {
                 sheetSize: '1250 x 2800 x 0.7',
                 quantity: 4,
                 cnc: '217 Gv07 01',
+                machineMode: 'laser',
+                cropOrientation: 'vertical',
+                sheetConsumptionPerUnit: 1,
+                consumption: 4,
               },
             ],
             rows: [
@@ -75,6 +84,7 @@ describe('App UI', () => {
                 id: 'r1',
                 sheetSize: '1250 x 2800 x 0.7',
                 quantity: 12,
+                consumption: 12,
                 pages: [
                   {
                     pageNumber: 1,
@@ -84,6 +94,10 @@ describe('App UI', () => {
                     sheetSize: '1250 x 2800 x 0.7',
                     quantity: 8,
                     cnc: '217 Gv07 04',
+                    machineMode: 'laser',
+                    cropOrientation: 'vertical',
+                    sheetConsumptionPerUnit: 1,
+                    consumption: 8,
                   },
                   {
                     pageNumber: 2,
@@ -93,47 +107,10 @@ describe('App UI', () => {
                     sheetSize: '1250 x 2800 x 0.7',
                     quantity: 4,
                     cnc: '217 Gv07 01',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        warnings: [],
-        tabs: [
-          {
-            title: '222 HA 2och FE10 laser',
-            rawJob: '222 HA 2och FE10 laser-JOB020222',
-            sourceFiles: ['222 HA 2och FE10 laser.pdf'],
-            material: 'Laser',
-            machine: 'Soitaab / Plasma Expert',
-            pages: [
-              {
-                pageNumber: 1,
-                fileName: '222 HA 2och FE10 laser.pdf',
-                rawJob: '222 HA 2och FE10 laser-JOB020222',
-                jobName: '222 HA 2och FE10 laser',
-                sheetSize: '1500 x 3000 x 10',
-                quantity: 1,
-                cnc: '222 FE10',
-              },
-            ],
-            rows: [
-              {
-                id: 'r2',
-                sheetSize: '1500 x 3000 x 10',
-                quantity: 1,
-                pages: [
-                  {
-                    pageNumber: 1,
-                    fileName: '222 HA 2och FE10 laser.pdf',
-                    rawJob: '222 HA 2och FE10 laser-JOB020222',
-                    jobName: '222 HA 2och FE10 laser',
-                    sheetSize: '1500 x 3000 x 10',
-                    quantity: 1,
-                    cnc: '222 FE10',
+                    machineMode: 'laser',
+                    cropOrientation: 'vertical',
+                    sheetConsumptionPerUnit: 1,
+                    consumption: 4,
                   },
                 ],
               },
@@ -145,44 +122,50 @@ describe('App UI', () => {
     render(<App />);
 
     const input = screen.getByTestId('welcome-pdf-input') as HTMLInputElement;
+    const fBad = new File([new Uint8Array([0])], 'broken.pdf', { type: 'application/pdf' });
     const f1 = new File([new Uint8Array([1, 2, 3])], '217 HA 2och Gv07.pdf', {
       type: 'application/pdf',
     });
-    const f2 = new File([new Uint8Array([4, 5, 6])], '222 HA 2och FE10 laser.pdf', {
-      type: 'application/pdf',
-    });
+    Object.defineProperty(fBad, 'arrayBuffer', { value: async () => new ArrayBuffer(1) });
     Object.defineProperty(f1, 'arrayBuffer', { value: async () => new ArrayBuffer(3) });
-    Object.defineProperty(f2, 'arrayBuffer', { value: async () => new ArrayBuffer(3) });
 
-    fireEvent.change(input, { target: { files: [f1, f2] } });
+    fireEvent.change(input, { target: { files: [fBad, f1] } });
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '217 HA 2och Gv07' })).toBeInTheDocument();
     });
+    expect(screen.getByText(/broken\.pdf.*повреждён/i)).toBeInTheDocument();
 
-    // Expand source page breakdown
     fireEvent.click(screen.getByRole('button', { name: /2 стр\./i }));
     expect(screen.getByText(/CNC: 217 Gv07 04/i)).toBeInTheDocument();
-    expect(screen.getByText(/CNC: 217 Gv07 01/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Лазер • Верт\. подрезка/i)).toHaveLength(2);
 
-    // Edit quantity inline and verify total updates
     const qtyInput = screen.getByLabelText('Количество строка 1') as HTMLInputElement;
     fireEvent.change(qtyInput, { target: { value: '15' } });
     expect(screen.getByText('15 шт.')).toBeInTheDocument();
-
-    // Switch to second tab
-    fireEvent.click(screen.getByText('222 HA 2och FE10 laser'));
-    expect(
-      screen.getByRole('heading', { name: '222 HA 2och FE10 laser' }),
-    ).toBeInTheDocument();
-    expect(screen.getByDisplayValue('1500 x 3000 x 10')).toBeInTheDocument();
+    expect(screen.getByLabelText('Расход строка 1')).toHaveValue('15');
   });
 
-  it('loads built-in demo tabs when clicking demo button', () => {
+  it('switches consumption mode on demo tabs and preserves manual consumption edits', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /Попробовать на демо-примере/i }));
     expect(screen.getByRole('heading', { name: 'Заказ 101 — Оцинковка 0.7' })).toBeInTheDocument();
-    expect(screen.getByDisplayValue('1250 x 2800 x 0.7')).toBeInTheDocument();
-    expect(screen.getByText('Заказ 102 — Сталь 10 мм')).toBeInTheDocument();
+
+    // Switch to tab 2 (horizontal laser crop, 23% geometry ratio, qty 4 -> 0.8 in Round, 1.2 in Ceiling)
+    fireEvent.click(screen.getByText('Заказ 102 — Сталь 10 мм'));
+    const consInput = screen.getByLabelText('Расход строка 1') as HTMLInputElement;
+    expect(consInput).toHaveValue('0.8');
+
+    const modeSelect = screen.getByLabelText('Метод расчёта расхода') as HTMLSelectElement;
+    fireEvent.change(modeSelect, { target: { value: 'crop_geometry_ceiling' } });
+    expect(consInput).toHaveValue('1.2');
+
+    // Manual edit persists across mode switches
+    fireEvent.change(consInput, { target: { value: '0,7' } });
+    fireEvent.blur(consInput);
+    expect(consInput).toHaveValue('0.7');
+
+    fireEvent.change(modeSelect, { target: { value: 'crop_geometry_round' } });
+    expect(consInput).toHaveValue('0.7');
   });
 });

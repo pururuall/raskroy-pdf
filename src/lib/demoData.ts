@@ -1,7 +1,10 @@
-import type { JobTab } from '../types';
+import type { ConsumptionCalculationMode, JobTab, ParsedPage } from '../types';
+import { aggregatePagesToTabs, applyConsumptionCalculation } from './pdfParser';
 
-export function createDemoTabs(): JobTab[] {
-  const tab1Pages = [
+export function createDemoTabs(
+  mode: ConsumptionCalculationMode = 'crop_geometry_round',
+): JobTab[] {
+  const pages: ParsedPage[] = [
     {
       pageNumber: 1,
       fileName: '101_gv07.pdf',
@@ -11,9 +14,21 @@ export function createDemoTabs(): JobTab[] {
       quantity: 8,
       cnc: '101-01',
       reference: '1DH',
-      material: 'Оцинковка 0.7',
-      machine: 'Lantek / Fiber Laser',
+      material: 'Laser',
+      machine: 'Soitaab / Plasma Expert',
       date: '14.12.2026',
+      usedX: 735.9,
+      usedY: 2726.8,
+      remnantUsedPercent: 56.8,
+      utilizationPercent: 54.7,
+      isSheetHorizontalInDrawing: false,
+      cropOrientation: 'vertical',
+      geometryUsedRatio: 0.56,
+      isGeometrySideAmbiguous: false,
+      effectiveUsedRatio: null,
+      machineMode: 'laser',
+      sheetConsumptionPerUnit: 1,
+      consumption: 8,
     },
     {
       pageNumber: 2,
@@ -24,9 +39,21 @@ export function createDemoTabs(): JobTab[] {
       quantity: 4,
       cnc: '101-02',
       reference: '1DH',
-      material: 'Оцинковка 0.7',
-      machine: 'Lantek / Fiber Laser',
+      material: 'Laser',
+      machine: 'Soitaab / Plasma Expert',
       date: '14.12.2026',
+      usedX: 735.9,
+      usedY: 2726.8,
+      remnantUsedPercent: 56.8,
+      utilizationPercent: 54.7,
+      isSheetHorizontalInDrawing: false,
+      cropOrientation: 'vertical',
+      geometryUsedRatio: 0.56,
+      isGeometrySideAmbiguous: false,
+      effectiveUsedRatio: null,
+      machineMode: 'laser',
+      sheetConsumptionPerUnit: 1,
+      consumption: 4,
     },
     {
       pageNumber: 3,
@@ -37,9 +64,21 @@ export function createDemoTabs(): JobTab[] {
       quantity: 2,
       cnc: '101-03',
       reference: '15O',
-      material: 'Оцинковка 0.7',
-      machine: 'Lantek / Fiber Laser',
+      material: 'Laser',
+      machine: 'Soitaab / Plasma Expert',
       date: '14.12.2026',
+      usedX: 735.9,
+      usedY: 2026.8,
+      remnantUsedPercent: 56.3,
+      utilizationPercent: 53.7,
+      isSheetHorizontalInDrawing: false,
+      cropOrientation: 'vertical',
+      geometryUsedRatio: 0.56,
+      isGeometrySideAmbiguous: false,
+      effectiveUsedRatio: null,
+      machineMode: 'laser',
+      sheetConsumptionPerUnit: 1,
+      consumption: 2,
     },
     {
       pageNumber: 4,
@@ -50,13 +89,22 @@ export function createDemoTabs(): JobTab[] {
       quantity: 1,
       cnc: '101-04',
       reference: '15O',
-      material: 'Оцинковка 0.7',
-      machine: 'Lantek / Fiber Laser',
+      material: 'Laser',
+      machine: 'Soitaab / Plasma Expert',
       date: '14.12.2026',
+      usedX: 735.9,
+      usedY: 2026.8,
+      remnantUsedPercent: 56.3,
+      utilizationPercent: 54.1,
+      isSheetHorizontalInDrawing: false,
+      cropOrientation: 'vertical',
+      geometryUsedRatio: 0.56,
+      isGeometrySideAmbiguous: false,
+      effectiveUsedRatio: null,
+      machineMode: 'laser',
+      sheetConsumptionPerUnit: 1,
+      consumption: 1,
     },
-  ];
-
-  const tab2Pages = [
     {
       pageNumber: 1,
       fileName: '102_fe10.pdf',
@@ -66,54 +114,29 @@ export function createDemoTabs(): JobTab[] {
       quantity: 4,
       cnc: '102-01',
       reference: '0TK',
-      material: 'Сталь 10 мм',
-      machine: 'Lantek / Fiber Laser',
+      material: 'Laser',
+      machine: 'Soitaab / Plasma Expert',
       date: '14.12.2026',
+      usedX: 1457.5,
+      usedY: 540,
+      remnantUsedPercent: 17.3,
+      utilizationPercent: 14.3,
+      isSheetHorizontalInDrawing: false,
+      cropOrientation: 'horizontal',
+      geometryUsedRatio: 0.23,
+      isGeometrySideAmbiguous: false,
+      effectiveUsedRatio: null,
+      machineMode: 'laser',
+      sheetConsumptionPerUnit: 0.2,
+      consumption: 0.8,
     },
   ];
 
-  return [
-    {
-      id: 'demo-tab-1',
-      title: 'Заказ 101 — Оцинковка 0.7',
-      rawJob: 'Заказ 101 — Оцинковка 0.7-JOB001042',
-      sourceFiles: ['101_gv07.pdf'],
-      material: 'Оцинковка 0.7',
-      machine: 'Lantek / Fiber Laser',
-      date: '14.12.2026',
-      pages: tab1Pages,
-      rows: [
-        {
-          id: 'demo-row-1',
-          sheetSize: '1250 x 2800 x 0.7',
-          quantity: 12,
-          pages: tab1Pages.slice(0, 2),
-        },
-        {
-          id: 'demo-row-2',
-          sheetSize: '1250 x 2100 x 0.7',
-          quantity: 3,
-          pages: tab1Pages.slice(2, 4),
-        },
-      ],
-    },
-    {
-      id: 'demo-tab-2',
-      title: 'Заказ 102 — Сталь 10 мм',
-      rawJob: 'Заказ 102 — Сталь 10 мм-JOB001045',
-      sourceFiles: ['102_fe10.pdf'],
-      material: 'Сталь 10 мм',
-      machine: 'Lantek / Fiber Laser',
-      date: '14.12.2026',
-      pages: tab2Pages,
-      rows: [
-        {
-          id: 'demo-row-3',
-          sheetSize: '1500 x 3000 x 10',
-          quantity: 4,
-          pages: tab2Pages,
-        },
-      ],
-    },
-  ];
+  pages.forEach((p) => applyConsumptionCalculation(p, mode));
+  const rawTabs = aggregatePagesToTabs(pages);
+
+  return rawTabs.map((tab, idx) => ({
+    ...tab,
+    id: `demo-tab-${idx + 1}`,
+  }));
 }

@@ -4,11 +4,13 @@ import {
   ChevronRight,
   FileSpreadsheet,
   Home,
+  Layers,
   Menu,
   Plus,
   X,
 } from 'lucide-react';
 import type { JobTab } from '../types';
+import { formatConsumption, roundToOneDecimal } from '../lib/pdfParser';
 
 interface TabBarProps {
   tabs: JobTab[];
@@ -20,7 +22,8 @@ interface TabBarProps {
   onCloseTab: (id: string) => void;
   onRenameTab: (id: string, title: string) => void;
   onAddFilesClick: () => void;
-  onExportAll: () => void;
+  onExportConsolidated: () => void;
+  onExportAllSheets: () => void;
 }
 
 export function TabBar({
@@ -33,7 +36,8 @@ export function TabBar({
   onCloseTab,
   onRenameTab,
   onAddFilesClick,
-  onExportAll,
+  onExportConsolidated,
+  onExportAllSheets,
 }: TabBarProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -136,6 +140,10 @@ export function TabBar({
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const tabTotalQty = tab.rows.reduce((sum, r) => sum + (r.quantity || 0), 0);
+            const tabTotalCons = roundToOneDecimal(
+              tab.rows.reduce((sum, r) => sum + Math.max(0, r.consumption ?? r.quantity ?? 0), 0),
+            );
+            const hasFractionalDiff = Math.abs(tabTotalCons - tabTotalQty) > 1e-6;
 
             return (
               <div
@@ -146,8 +154,8 @@ export function TabBar({
                   setEditingId(tab.id);
                   setDraftTitle(tab.title);
                 }}
-                title={`${tab.title} • ${tab.rows.length} поз. • ${tabTotalQty} шт.`}
-                className={`group shrink-0 h-8 max-w-[260px] px-2.5 rounded-t-md border-t border-x flex items-center gap-2 text-[11.5px] transition-colors cursor-pointer ${
+                title={`${tab.title} • ${tab.rows.length} поз. • ${tabTotalQty} шт. • расход ${formatConsumption(tabTotalCons)} л.`}
+                className={`group shrink-0 h-8 max-w-[290px] px-2.5 rounded-t-md border-t border-x flex items-center gap-2 text-[11.5px] transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-main)] border-b-transparent font-semibold -mb-[1px] pb-[1px]'
                     : 'bg-[var(--bg-tab-inactive)] text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -179,6 +187,11 @@ export function TabBar({
 
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-muted)] text-[var(--text-muted)] shrink-0">
                   {tabTotalQty} шт
+                  {hasFractionalDiff && (
+                    <span className="text-[var(--accent)] ml-1">
+                      · {formatConsumption(tabTotalCons)} л
+                    </span>
+                  )}
                 </span>
 
                 <button
@@ -225,13 +238,24 @@ export function TabBar({
       <div className="pb-1 shrink-0 flex items-center gap-1.5">
         <button
           type="button"
-          onClick={onExportAll}
+          onClick={onExportAllSheets}
+          disabled={tabs.length === 0}
+          className="h-7 px-2.5 rounded border border-[var(--border-main)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          title="Выгрузить все вкладки на отдельные листы Excel (.xlsx)"
+        >
+          <Layers className="w-3.5 h-3.5 text-sky-500" />
+          <span className="hidden lg:inline">По вкладкам</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportConsolidated}
           disabled={tabs.length === 0}
           className="h-7 px-3 rounded bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
-          title="Выгрузить все вкладки в Excel (.xlsx)"
+          title="Сохранить сводный отчёт по всем вкладкам на один лист Excel с цветами (Ctrl+E)"
         >
           <FileSpreadsheet className="w-3.5 h-3.5" />
-          <span>Экспорт Excel</span>
+          <span>Сводный Excel</span>
           {tabs.length > 0 && (
             <span className="text-[10px] font-mono bg-black/20 px-1.5 rounded">
               {tabs.length}

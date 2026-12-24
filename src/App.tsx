@@ -6,11 +6,21 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { KpiStrip } from './components/KpiStrip';
 import { SheetTable } from './components/SheetTable';
 import { ThemeModal } from './components/ThemeModal';
-import { exportTabsToExcel } from './lib/excelExport';
+import { exportConsolidatedToExcel, exportTabsToExcel } from './lib/excelExport';
 import { createDemoTabs } from './lib/demoData';
-import { deduplicateTabTitle, parsePdfBuffer } from './lib/pdfParser';
+import {
+  CONSUMPTION_MODE_OPTIONS,
+  deduplicateTabTitle,
+  formatConsumption,
+  loadSavedConsumptionMode,
+  parsePdfBuffer,
+  recalculateTabConsumption,
+  roundToOneDecimal,
+  saveConsumptionMode,
+  scaleRowConsumptionForQuantity,
+} from './lib/pdfParser';
 import { THEMES, applyTheme, loadSavedTheme } from './lib/themes';
-import type { JobTab, SheetRow, ThemeId } from './types';
+import type { ConsumptionCalculationMode, JobTab, SheetRow, ThemeId } from './types';
 
 const SIDEBAR_PIN_KEY = 'raskroy_pdf_sidebar_pinned';
 
@@ -38,10 +48,22 @@ function parseInitialParams() {
   };
 }
 
+function formatIssues(issues: string[]): string {
+  if (issues.length === 0) return '';
+  const MAX_VISIBLE = 5;
+  const joined = issues.slice(0, MAX_VISIBLE).join(' | ');
+  return issues.length > MAX_VISIBLE
+    ? `${joined} (и ещё ${issues.length - MAX_VISIBLE})`
+    : joined;
+}
+
 export function App() {
   const [initialParams] = useState(parseInitialParams);
+  const [consumptionMode, setConsumptionMode] = useState<ConsumptionCalculationMode>(
+    loadSavedConsumptionMode,
+  );
   const [initialDemoTabs] = useState<JobTab[]>(() =>
-    initialParams.demo ? createDemoTabs() : [],
+    initialParams.demo ? createDemoTabs(loadSavedConsumptionMode()) : [],
   );
   const [tabs, setTabs] = useState<JobTab[]>(initialDemoTabs);
   const [activeTabId, setActiveTabId] = useState<string | null>(
@@ -58,6 +80,7 @@ export function App() {
   const [themeModalOpen, setThemeModalOpen] = useState(initialParams.themes);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [warningMsg, setWarningMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'warning'; text: string } | null>(null);
   const [globalDragging, setGlobalDragging] = useState(false);
 
@@ -72,13 +95,22 @@ export function App() {
   const showToast = useCallback((kind: 'success' | 'warning', text: string) => {
     setToast({ kind, text });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
   }, []);
+
+  const handleConsumptionModeChange = useCallback(
+    (nextMode: ConsumptionCalculationMode) => {
+      setConsumptionMode(nextMode);
+      saveConsumptionMode(nextMode);
+      setTabs((prev) => prev.map((tab) => recalculateTabConsumption(tab, nextMode)));
+    },
+    [],
+  );
 
   const handleFilesUpload = useCallback(
     async (fileList: FileList | File[]) => {
-      const files = Array.from(fileList).filter((f) =>
-        f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf',
+      const files = Array.from(fileList).filter(
+        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf',
       );
       if (files.length === 0) {
         setErrorMsg('Выберите файлы формата PDF (.pdf).');
@@ -87,33 +119,49 @@ export function App() {
 
       setLoadingFiles(true);
       setErrorMsg(null);
+      setWarningMsg(null);
 
       try {
         const parsedTabs: JobTab[] = [];
         const allWarnings: string[] = [];
+        const fileErrors: string[] = [];
         const existingTitles = tabs.map((t) => t.title);
 
         for (const file of files) {
-          const buffer = await file.arrayBuffer();
-          const result = await parsePdfBuffer(buffer, file.name);
-          allWarnings.push(...result.warnings);
+          try {
+            const buffer = await file.arrayBuffer();
+            const result = await parsePdfBuffer(buffer, file.name, consumptionMode);
+            allWarnings.push(...result.warnings);
 
-          for (const rawTab of result.tabs) {
-            const uniqueTitle = deduplicateTabTitle(rawTab.title, [
-              ...existingTitles,
-              ...parsedTabs.map((t) => t.title),
-            ]);
-            const tabId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-            parsedTabs.push({
-              ...rawTab,
-              id: tabId,
-              title: uniqueTitle,
-            });
+            for (const rawTab of result.tabs) {
+              const uniqueTitle = deduplicateTabTitle(rawTab.title, [
+                ...existingTitles,
+                ...parsedTabs.map((t) => t.title),
+              ]);
+              const tabId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              parsedTabs.push({
+                ...rawTab,
+                id: tabId,
+                title: uniqueTitle,
+              });
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            fileErrors.push(`${file.name}: ${msg}`);
           }
         }
 
+        const combinedIssues = [...fileErrors, ...allWarnings];
+        if (combinedIssues.length > 0) {
+          setWarningMsg(formatIssues(combinedIssues));
+        }
+
         if (parsedTabs.length === 0) {
-          setErrorMsg('Не удалось извлечь данные раскроя из выбранных PDF.');
+          setErrorMsg(
+            fileErrors.length > 0
+              ? `Ошибка чтения PDF: ${fileErrors[0]}`
+              : 'Не удалось извлечь данные раскроя из выбранных PDF.',
+          );
           return;
         }
 
@@ -121,19 +169,21 @@ export function App() {
         setActiveTabId(parsedTabs[0].id);
         setShowWelcome(false);
 
-        if (allWarnings.length > 0) {
+        if (fileErrors.length > 0) {
+          showToast(
+            'warning',
+            `Загружено вкладок: ${parsedTabs.length}, ошибок файлов: ${fileErrors.length}.`,
+          );
+        } else if (allWarnings.length > 0) {
           showToast('warning', `Загружено вкладок: ${parsedTabs.length}. ${allWarnings[0]}`);
         } else {
           showToast('success', `Загружено вкладок: ${parsedTabs.length}`);
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setErrorMsg(`Ошибка чтения PDF: ${msg}`);
       } finally {
         setLoadingFiles(false);
       }
     },
-    [tabs, showToast],
+    [tabs, consumptionMode, showToast],
   );
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0] || null;
@@ -141,8 +191,29 @@ export function App() {
     (sum, tab) => sum + tab.rows.reduce((s, r) => s + (r.quantity || 0), 0),
     0,
   );
+  const totalConsumption = roundToOneDecimal(
+    tabs.reduce(
+      (sum, tab) =>
+        sum + tab.rows.reduce((s, r) => s + Math.max(0, r.consumption ?? r.quantity ?? 0), 0),
+      0,
+    ),
+  );
 
-  const handleExportAll = useCallback(async () => {
+  const handleExportConsolidated = useCallback(async () => {
+    if (tabs.length === 0) return;
+    try {
+      const fileName = await exportConsolidatedToExcel(tabs);
+      showToast(
+        'success',
+        `Сводный отчёт сохранён: ${fileName} (материалов: ${tabs.length})`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(`Ошибка экспорта Excel: ${msg}`);
+    }
+  }, [tabs, showToast]);
+
+  const handleExportAllSheets = useCallback(async () => {
     if (tabs.length === 0) return;
     try {
       const fileName = await exportTabsToExcel(tabs);
@@ -174,12 +245,12 @@ export function App() {
         fileInputRef.current?.click();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        handleExportAll();
+        handleExportConsolidated();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleExportAll]);
+  }, [handleExportConsolidated]);
 
   const handleTogglePin = () => {
     setSidebarPinned((prev) => {
@@ -215,14 +286,25 @@ export function App() {
   const handleUpdateRow = (
     tabId: string,
     rowId: string,
-    patch: Partial<Pick<SheetRow, 'sheetSize' | 'quantity'>>,
+    patch: Partial<
+      Pick<SheetRow, 'sheetSize' | 'quantity' | 'consumption' | 'isConsumptionManuallyEdited'>
+    >,
   ) => {
     setTabs((prev) =>
       prev.map((tab) =>
         tab.id === tabId
           ? {
               ...tab,
-              rows: tab.rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
+              rows: tab.rows.map((r) => {
+                if (r.id !== rowId) return r;
+                if (patch.quantity !== undefined && patch.consumption === undefined) {
+                  return {
+                    ...scaleRowConsumptionForQuantity(r, patch.quantity),
+                    ...(patch.sheetSize !== undefined ? { sheetSize: patch.sheetSize } : {}),
+                  };
+                }
+                return { ...r, ...patch };
+              }),
             }
           : tab,
       ),
@@ -248,7 +330,14 @@ export function App() {
               ...tab,
               rows: [
                 ...tab.rows,
-                { id: rowId, sheetSize: '1250 x 2500 x 1.0', quantity: 1, pages: [] },
+                {
+                  id: rowId,
+                  sheetSize: '1250 x 2500 x 1.0',
+                  quantity: 1,
+                  consumption: 1,
+                  isConsumptionManuallyEdited: false,
+                  pages: [],
+                },
               ],
             }
           : tab,
@@ -261,6 +350,7 @@ export function App() {
     setActiveTabId(null);
     setShowWelcome(true);
     setErrorMsg(null);
+    setWarningMsg(null);
   };
 
   const handleWindowDrag = (e: React.DragEvent<HTMLDivElement>) => {
@@ -318,11 +408,13 @@ export function App() {
         theme={theme}
         tabsCount={tabs.length}
         totalSheets={totalSheets}
+        totalConsumption={totalConsumption}
         hasActiveTab={Boolean(activeTab)}
         onTogglePin={handleTogglePin}
         onClose={() => setSidebarOpen(false)}
         onUploadClick={() => fileInputRef.current?.click()}
-        onExportAll={handleExportAll}
+        onExportConsolidated={handleExportConsolidated}
+        onExportAllSheets={handleExportAllSheets}
         onExportCurrent={handleExportCurrent}
         onShowWelcome={() => setShowWelcome(true)}
         onClearAll={handleClearAll}
@@ -344,7 +436,8 @@ export function App() {
             onCloseTab={handleCloseTab}
             onRenameTab={handleRenameTab}
             onAddFilesClick={() => fileInputRef.current?.click()}
-            onExportAll={handleExportAll}
+            onExportConsolidated={handleExportConsolidated}
+            onExportAllSheets={handleExportAllSheets}
           />
         )}
 
@@ -362,11 +455,12 @@ export function App() {
             }}
             onOpenThemes={() => setThemeModalOpen(true)}
             onLoadDemo={() => {
-              const demoTabs = createDemoTabs();
+              const demoTabs = createDemoTabs(consumptionMode);
               setTabs(demoTabs);
               setActiveTabId(demoTabs[0].id);
               setShowWelcome(false);
               setErrorMsg(null);
+              setWarningMsg(null);
             }}
           />
         ) : (
@@ -376,6 +470,15 @@ export function App() {
                 <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {warningMsg && (
+                <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-lg text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
+                  <span className="truncate" title={warningMsg}>
+                    {warningMsg}
+                  </span>
                 </div>
               )}
 
@@ -393,13 +496,42 @@ export function App() {
               />
             </div>
 
-            <footer className="border-t border-[var(--border-main)] bg-[var(--bg-surface)] py-2 px-5 text-[11px] text-[var(--text-muted)] font-mono flex items-center justify-between gap-3 shrink-0 mt-auto">
-              <span>
-                АО «Мобиль» • Раскрой PDF • Вкладок: {tabs.length} • Всего листов: {totalSheets}
-              </span>
-              <span className="truncate">
-                Источник: {activeTab.sourceFiles.join(', ') || 'Ручной ввод'}
-              </span>
+            <footer className="border-t border-[var(--border-main)] bg-[var(--bg-surface)] py-2 px-5 text-[11px] text-[var(--text-muted)] font-mono flex items-center justify-between gap-4 shrink-0 mt-auto flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <label
+                  htmlFor="consumption-mode-select"
+                  className="text-[var(--text-secondary)] font-sans text-[11.5px] font-medium"
+                >
+                  Расход:
+                </label>
+                <select
+                  id="consumption-mode-select"
+                  aria-label="Метод расчёта расхода"
+                  value={consumptionMode}
+                  onChange={(e) =>
+                    handleConsumptionModeChange(e.target.value as ConsumptionCalculationMode)
+                  }
+                  className="bg-[var(--bg-subtle)] border border-[var(--border-input)] rounded px-2 py-1 text-[11.5px] font-sans text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                  title="Метод расчёта расхода листа при подрезке (алгоритм Krot)"
+                >
+                  {CONSUMPTION_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.mode} value={opt.mode}>
+                      {opt.shortName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="truncate">
+                  Вкладок: {tabs.length} • Листов: {totalSheets} • Расход:{' '}
+                  {formatConsumption(totalConsumption)} л.
+                </span>
+                <span className="hidden xl:inline text-[var(--text-muted)]/70">•</span>
+                <span className="hidden xl:inline truncate">
+                  {activeTab.sourceFiles.join(', ') || 'Ручной ввод'}
+                </span>
+              </div>
             </footer>
           </main>
         )}
@@ -420,7 +552,7 @@ export function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-10 right-5 z-40 max-w-sm bg-[var(--bg-surface)] border border-[var(--border-main)] shadow-lg rounded-lg px-3.5 py-2.5 flex items-center gap-2.5 text-xs">
+        <div className="fixed bottom-12 right-5 z-40 max-w-sm bg-[var(--bg-surface)] border border-[var(--border-main)] shadow-lg rounded-lg px-3.5 py-2.5 flex items-center gap-2.5 text-xs">
           {toast.kind === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           ) : (
